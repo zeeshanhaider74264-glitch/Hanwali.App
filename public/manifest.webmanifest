@@ -1,0 +1,19 @@
+{
+  "name": "ہانڈی والی — جھنگ آلیاں دی",
+  "short_name": "ہانڈی والی",
+  "lang": "ur",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#e9edf3",
+  "theme_color": "#17385f",
+  "icons": [
+    {
+      "src": "/BG.jpg",
+      "sizes": "any",
+      "type": "image/jpeg",
+      "purpose": "any maskable"
+    }
+  ]
+}
