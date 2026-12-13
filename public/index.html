@@ -6,7 +6,7 @@
   <title>ہانڈی والی — جھنگ آلیاں دی</title>
   <meta name="theme-color" content="#17385f">
   <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="icon" href="/BG.jpg">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
   <style>@font-face{font-family:"Jameel Noori Nastaleeq";src:url("/JameelNooriNastaleeq.woff2") format("woff2");font-display:swap;font-weight:400}</style>
   <style>
     :root{--red:#8f1723;--navy:#142e55;--gold:#d6ad55;--ink:#172033;--glass:rgba(255,255,255,.78)}
@@ -43,7 +43,7 @@
     .btn{border:0;border-radius:11px;padding:10px 15px;background:linear-gradient(135deg,#17385f,#2b5d98);color:white;cursor:pointer;box-shadow:0 3px 8px #142e552b;font-size:17px}
     .btn:disabled{opacity:.55}.btn.red{background:linear-gradient(135deg,#9c1827,#d0444c)}.btn.gold{background:linear-gradient(135deg,#98701e,#c99c3f)}.btn.light{background:#e7edf5;color:#1b3d68;box-shadow:none}
     .actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}.actions .btn{flex:1}
-    .list-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+    .list-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.days-control{display:flex;align-items:center;gap:8px;white-space:nowrap;color:#173d70;font-size:15px}.switch{position:relative;display:inline-block;width:48px;height:27px;flex:0 0 auto}.switch input{opacity:0;width:0;height:0}.switch-track{position:absolute;inset:0;background:#aeb6c2;border-radius:30px;transition:.2s;cursor:pointer}.switch-track:before{content:"";position:absolute;width:19px;height:19px;left:4px;top:4px;background:white;border-radius:50%;transition:.2s;box-shadow:0 1px 3px #0003}.switch input:checked+.switch-track{background:#2466b2}.switch input:checked+.switch-track:before{transform:translateX(21px)}.day-input{width:42px;min-width:0;padding:5px 2px!important;text-align:center;font: bold 13px Arial,sans-serif!important;border-radius:7px!important}.days-note{font-size:11px;color:#68768b;padding:7px 2px 0;text-align:right}
     .record{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;border-bottom:1px dashed #9eacbd;padding:9px 0}
     .record:last-child{border-bottom:0}.record b{font-size:17px}.record small{display:block;color:#65738a;font-size:14px}
     .amount{font-family:Arial,sans-serif;font-weight:bold;direction:ltr;display:inline-block;color:#173d70}
@@ -96,7 +96,7 @@
     </section>
 
     <section class="panel">
-      <h2>ایڈوانس، ہانڈی والی اور بقایا</h2>
+      <div class="list-head"><h2>ایڈوانس، ہانڈی والی اور بقایا</h2><div class="days-control"><span>ان دنوں کا حساب</span><label class="switch"><input type="checkbox" id="daysMode"><span class="switch-track"></span></label></div></div>
       <div id="advanceList"></div>
     </section>
 
@@ -143,6 +143,12 @@ let undoStack = [], redoStack = [], page = 1, busy = false;
 const $ = id => document.getElementById(id);
 const today = () => new Date().toISOString().slice(0,10);
 $('advanceDate').value = today(); $('itemDate').value = today();
+$('daysMode').addEventListener('change',()=>{
+  state.settings.daysMode=$('daysMode').checked?'true':'false';
+  saveDaySettings();
+  render();
+  toast($('daysMode').checked?'دنوں کے حساب کا طریقہ آن ہوگیا':'پرانا برابر والا حساب بحال ہوگیا');
+});
 
 function clone(v){return JSON.parse(JSON.stringify(v));}
 function money(n){return (Number(n)||0).toLocaleString('en-PK',{maximumFractionDigits:2});}
@@ -153,6 +159,26 @@ function totals(){
   const per = people.length ? exp/people.length : 0;
   return {adv,exp,balance:adv-exp,people,per};
 }
+function isDaysMode(){return String(state.settings.daysMode||'false')==='true';}
+function getPersonDays(){try{return JSON.parse(state.settings.personDays||'{}')||{};}catch(e){return {};}}
+function dayBasedShares(names,totalExpense){
+  const days=getPersonDays();
+  const complete=names.length>0 && names.every(name=>Number(days[name])>0);
+  if(!isDaysMode() || !complete) return null;
+  const totalDays=names.reduce((sum,name)=>sum+Number(days[name]||0),0);
+  if(!totalDays) return null;
+  const shares={}; names.forEach(name=>shares[name]=totalExpense*Number(days[name]||0)/totalDays);
+  return shares;
+}
+function saveDaySettings(){
+  const days=getPersonDays();
+  state.settings.daysMode=isDaysMode()?'true':'false';
+  state.settings.personDays=JSON.stringify(days);
+  persist();
+  enqueueOp({type:'upsert',kind:'settings',record:{key:'daysMode',value:state.settings.daysMode}});
+  enqueueOp({type:'upsert',kind:'settings',record:{key:'personDays',value:state.settings.personDays}});
+  if(navigator.onLine) sync();
+}
 function persist(){try{localStorage.setItem(STORAGE_KEY,JSON.stringify(state));}catch(e){toast('موبائل میں جگہ کم ہے، ڈیٹا محفوظ نہیں ہو سکا');}}
 function queueSnapshot(){persist();}
 function snapshot(){undoStack.push(clone(state));if(undoStack.length>100)undoStack.shift();redoStack=[];updateUndo();}
@@ -161,6 +187,7 @@ function toast(msg){$('toast').textContent=msg;$('toast').classList.remove('hidd
 function setStatus(msg){$('syncStatus').textContent=msg;}
 function render(){
   const t=totals();
+  if($('daysMode')) $('daysMode').checked=isDaysMode();
   $('totalAdvance').textContent=money(t.adv);$('totalExpense').textContent=money(t.exp);
   $('balance').textContent=money(t.balance);$('perPerson').textContent=money(t.per);
   const names=[...new Set(state.advances.map(x=>x.name.trim()).filter(Boolean))];
@@ -177,14 +204,20 @@ function formatUrduTableDate(value){
 function renderAdvances(t){
   const names=[...new Set(state.advances.map(x=>x.name.trim()).filter(Boolean))];
   if(!state.advances.length){$('advanceList').innerHTML='<div class="empty">ابھی کوئی ایڈوانس درج نہیں ہوا</div>';return;}
+  const days=getPersonDays();
+  const shares=dayBasedShares(names,t.exp);
   const rows=names.map((name,i)=>{
     const advances=state.advances.filter(x=>x.name.trim()===name);
     const total=advances.reduce((sum,x)=>sum+Number(x.amount||0),0);
-    const share=names.length ? t.exp/names.length : 0;
+    const share=shares ? (shares[name]||0) : (names.length ? t.exp/names.length : 0);
     const balance=total-share;
+    const dayCell=isDaysMode()
+      ? `<td><input class="day-input" type="number" min="0" step="1" inputmode="numeric" placeholder="دن" aria-label="${escapeHtml(name)} کے دن" data-person="${escapeHtml(name)}" value="${Number(days[name]||0)||''}"></td>`
+      : '';
     const dateActions=advances.map(x=>`<span class="date-entry"><span class="date-text">${escapeHtml(formatUrduTableDate(x.date))}</span><button type="button" class="del advance-del" data-id="${escapeHtml(x.id)}">حذف</button></span>`).join('');
     return `<tr>
       <td>${i+1}.</td>
+      ${dayCell}
       <td><span class="person-name">${escapeHtml(name)}</span></td>
       <td><span class="amount">${money(total)}</span></td>
       <td><span class="amount">${money(share)}</span></td>
@@ -192,12 +225,25 @@ function renderAdvances(t){
       <td class="date-cell"><div class="date-actions">${dateActions}</div></td>
     </tr>`;
   }).join('');
+  const dayHeader=isDaysMode()?'<th style="width:11%">دن</th>':'';
+  const note=isDaysMode()?'<div class="days-note">دنوں کے حساب کے لیے ہر شخص کے سامنے دن درج کریں۔ جب تک کسی کا خانہ خالی ہوگا، سب کا پرانا برابر والا حساب برقرار رہے گا۔</div>':'';
   $('advanceList').innerHTML=`<div class="advance-table-wrap"><table class="data-table">
-    <thead><tr><th style="width:8%">شمار</th><th style="width:18%">نام</th><th style="width:16%">ایڈوانس</th><th style="width:15%">حصہ</th><th style="width:15%">بقایا</th><th style="width:28%">تاریخ</th></tr></thead>
+    <thead><tr><th style="width:7%">شمار</th>${dayHeader}<th style="width:18%">نام</th><th style="width:15%">ایڈوانس</th><th style="width:15%">حصہ</th><th style="width:15%">بقایا</th><th style="width:25%">تاریخ</th></tr></thead>
     <tbody>${rows}</tbody>
-  </table></div>`;
+  </table></div>${note}`;
   $('advanceList').querySelectorAll('.advance-del').forEach(button=>{
     button.addEventListener('click',()=>removeAdvance(button.dataset.id));
+  });
+  $('advanceList').querySelectorAll('.day-input').forEach(input=>{
+    input.addEventListener('change',()=>{
+      const person=input.dataset.person;
+      const updated=getPersonDays();
+      const value=Math.max(0,Math.floor(Number(input.value)||0));
+      if(value) updated[person]=value; else delete updated[person];
+      state.settings.personDays=JSON.stringify(updated);
+      saveDaySettings();
+      render();
+    });
   });
 }
 function renderExpenses(){
@@ -246,6 +292,7 @@ async function sync(){
     // Keep any operations queued while the request was in flight; apply local pending ops over server data.
     state=fresh;
     for(const op of pendingOps){
+      if(op.kind==='settings' && op.type==='upsert' && op.record){state.settings[op.record.key]=op.record.value;continue;}
       const bucket=op.kind==='advance'?'advances':'expenses';
       if(op.type==='upsert'){state[bucket]=state[bucket].filter(x=>x.id!==op.record.id);state[bucket].push(op.record);}
       if(op.type==='delete')state[bucket]=state[bucket].filter(x=>x.id!==op.id);
