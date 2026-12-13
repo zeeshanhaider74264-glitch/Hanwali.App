@@ -270,6 +270,12 @@ function syncChanges_(ops) {
     const ss=SpreadsheetApp.getActiveSpreadsheet();
     const specs=[{kind:'advance',sheet:APP.ADVANCE_SHEET,width:5},{kind:'expense',sheet:APP.EXPENSE_SHEET,width:6}];
     ops.forEach(op=>{
+      if(op.kind==='settings' && op.type==='upsert' && op.record){
+        const key=String(op.record.key||'');
+        if(!key) throw new Error('ترتیب کی شناخت موجود نہیں۔');
+        saveSetting_(key,String(op.record.value||''));
+        return;
+      }
       const spec=specs.find(s=>s.kind===op.kind); if(!spec) throw new Error('ریکارڈ کی قسم درست نہیں۔');
       const sh=ss.getSheetByName(spec.sheet);
       if(op.type==='delete'){
