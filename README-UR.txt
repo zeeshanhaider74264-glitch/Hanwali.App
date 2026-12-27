@@ -1,24 +1,29 @@
-ہانڈی والی PWA — تنصیب کے ضروری نوٹس
+ہانڈی والی PWA — Google Drive بیک اَپ اپ ڈیٹ
 
 فائلیں:
 - public/ : Cloudflare Pages پر اپ لوڈ ہونے والی ویب ایپ
-- Code.gs : Google Apps Script کا نیا مکمل کوڈ (اپنے موجودہ Code.gs کی جگہ)
+- Code.gs : Google Apps Script کا نیا مکمل کوڈ
 - functions/api/[[path]].js : Cloudflare Pages API proxy
 
-اہم: موجودہ Google Sheet کا بیک اپ ضرور بنائیں۔ پرانا replaceAllData() فنکشن اب نئے ایپ کے Sync میں استعمال نہیں ہوتا؛ نئے Sync میں ہر ریکارڈ ID کے ذریعے محفوظ طریقے سے add/update/delete ہوتا ہے۔
+اس اپ ڈیٹ میں:
+- ایپ کے ٹول بار میں Google Drive بیک اَپ کا بٹن شامل ہے۔
+- ہر نئی ایڈوانس/خرچ انٹری، ترمیم، حذف اور سیٹنگ انٹرنیٹ دستیاب ہونے پر خودکار طور پر Google Drive میں محفوظ ہوتی ہے۔
+- تمام ریکارڈ Google Drive کی ایک ہی HandiWali_Backup.json فائل میں رہتے ہیں؛ ہر Sync اسی فائل کو اپ ڈیٹ کرتا ہے، نئی فائل نہیں بناتا۔
+- پہلی بار Drive فائل بنتے وقت پرانے Google Sheet کے ایڈوانس، خرچ اور سیٹنگز ایک مرتبہ اس فائل میں منتقل کیے جاتے ہیں۔ اس کے بعد ایپ کا ڈیٹا پڑھنا/لکھنا Drive فائل سے ہوتا ہے؛ نئے اندراج Google Sheet میں نہیں لکھے جاتے۔
+- آف لائن اندراج موبائل میں قطار میں رہتے ہیں اور انٹرنیٹ واپس آنے پر Drive میں Sync ہوتے ہیں۔
+- باقی ڈیزائن، دنوں کا حساب، PDF، پس منظر، فونٹ اور دوسرے فیچرز برقرار رکھے گئے ہیں۔
 
-سیٹ اپ کے لیے Apps Script میں Script Properties میں HANDIWALI_API_SECRET نام کی ایک لمبی، خفیہ قدر رکھیں۔ یہی قدر Cloudflare Pages کے Environment Variables میں API_SECRET کے نام سے رکھیں۔ Cloudflare میں GAS_URL کے نام سے اپنے Apps Script Web App کا /exec URL رکھیں۔
+اپ ڈیٹ کرنے کا طریقہ:
+1. پہلے موجودہ Google Sheet اور موجودہ پروجیکٹ کا بیک اَپ بنا لیں۔
+2. Google Apps Script کھولیں اور Code.gs کا پورا پرانا کوڈ ہٹا کر اس ZIP کا نیا Code.gs پیسٹ کریں، پھر Save کریں۔
+3. Apps Script میں Deploy > Manage deployments > Edit > New version > Deploy کریں۔ پرانا /exec URL برقرار رکھیں۔
+4. ZIP میں سے public فولڈر کے اندر موجود تمام فائلیں اپنے GitHub/Cloudflare Pages پروجیکٹ کے public فولڈر میں اپ ڈیٹ کریں۔ functions فولڈر بھی project root میں برقرار رکھیں۔
+5. Cloudflare Pages کو دوبارہ deploy کریں۔ Environment Variables GAS_URL اور API_SECRET وہی رہیں گے۔
 
-Apps Script کو Web App کے طور پر Deploy کریں: Execute as: Me؛ Who has access: Anyone. پھر نئے ورژن کو Deploy کریں۔ یہ API secret کے ذریعے درخواستیں چیک کرتا ہے۔ API_SECRET کسی کو نہ بتائیں۔
+Apps Script کے Script Properties میں HANDIWALI_API_SECRET وہی خفیہ قدر ہونی چاہیے جو Cloudflare کے API_SECRET میں ہے۔ GAS_URL میں Apps Script Web App کا /exec URL ہونا چاہیے۔ کسی کو API_SECRET نہ بتائیں۔
 
-Cloudflare Pages میں Root directory خالی (project root)، Build command خالی، Build output directory public رکھیں، اور functions فولڈر project root میں رہنے دیں۔
-
-نوٹ: ایپ آف لائن کھلے گی اور اندراج مقامی موبائل میں محفوظ ہوگا۔ Sync صرف انٹرنیٹ واپس آنے پر ممکن ہے۔ Background sync کی بجائے ایپ کھولنے یا نیٹ ورک واپس آنے پر Sync چلتا ہے۔
-
-نئی سہولت: ایڈوانس والی فہرست میں 'ان دنوں کا حساب' آن کرنے پر ہر شخص کے سامنے دن درج کریں۔ جب تمام افراد کے دن درج ہوں تو کل خرچ دنوں کے تناسب سے تقسیم ہوگا؛ کسی کا دن خالی ہو تو پرانا برابر والا حساب برقرار رہے گا۔ آف کرنے پر ہمیشہ پرانا برابر والا حساب استعمال ہوگا۔ دنوں کی ترتیب Google Sheet کے 'ترتیبات' ٹیب میں بھی Sync ہوتی ہے۔
-
-اضافی اپڈیٹ:
-- ٹول بار میں ذیشان حیدر اور 03105630464 دکھائی دیں گے؛ پس منظر/فونٹ انسٹال بٹن ہٹا دیے گئے ہیں۔ ایپ میں موجود جمیل نوری فونٹ اور BG.jpg برقرار ہیں۔
-- ہر کامیاب آن لائن Sync کے بعد Google Drive میں 'ہانڈی والی - مکمل حساب.txt' نام کی ایک ہی اردو ٹیکسٹ فائل اپڈیٹ ہوتی ہے۔ ایڈوانس، سامان، قیمت، تاریخ، لینے والا اور دنوں کی سیٹنگ اس میں پڑھنے کے قابل درج ہوتی ہے۔
-- 'Save to Drive' بٹن زیرِ التوا تبدیلیاں Sync کرکے اسی Drive فائل کو فوری اپڈیٹ کرتا ہے۔
-- ایڈوانس اور خرچ کے DELETE بٹن انگریزی میں ہیں۔
+اہم:
+- پہلی مرتبہ ایپ آن لائن کھلنے پر موجودہ Sheet ڈیٹا Drive کی ایک فائل میں منتقل ہوگا۔ اسے مکمل ہونے دیں۔
+- Drive میں HandiWali_Backup.json فائل خود بخود بنے گی۔ بیک اَپ بٹن دبانے سے اسی فائل کو تازہ کیا جائے گا۔
+- پرانی Google Sheet کو فوراً حذف نہ کریں؛ تصدیق کر لیں کہ Drive میں تمام پرانا ڈیٹا موجود ہے۔
+- آف لائن رہتے ہوئے ڈیٹا موبائل میں محفوظ رہتا ہے؛ Drive پر خودکار Sync انٹرنیٹ واپس آنے پر ہوگا۔

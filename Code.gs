@@ -43,7 +43,23 @@ function setupSheets_() {
   });
 }
 
-function getAppData() {
+function getAppData() { return readDriveBackup_(); }
+
+// A single permanent JSON file in Google Drive. Existing Sheet data is imported once.
+function getDriveBackupFile_() {
+  const props = PropertiesService.getScriptProperties();
+  let id = props.getProperty('HANDIWALI_DRIVE_BACKUP_FILE_ID');
+  if (id) {
+    try { return DriveApp.getFileById(id); }
+    catch (e) { props.deleteProperty('HANDIWALI_DRIVE_BACKUP_FILE_ID'); }
+  }
+  const legacy = readLegacySheets_();
+  const file = DriveApp.createFile('HandiWali_Backup.json', JSON.stringify(legacy, null, 2), MimeType.PLAIN_TEXT);
+  props.setProperty('HANDIWALI_DRIVE_BACKUP_FILE_ID', file.getId());
+  return file;
+}
+
+function readLegacySheets_() {
   setupSheets_();
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const advances = rowsToObjects_(ss.getSheetByName(APP.ADVANCE_SHEET), 5).map(r => ({
@@ -58,6 +74,30 @@ function getAppData() {
   const settings = {};
   settingsRows.forEach(r => settings[String(r[0])] = String(r[1] || ''));
   return { advances, expenses, settings };
+}
+
+function readDriveBackup_() {
+  const file = getDriveBackupFile_();
+  try {
+    const data = JSON.parse(file.getBlob().getDataAsString('UTF-8'));
+    return { advances: Array.isArray(data.advances) ? data.advances : [],
+      expenses: Array.isArray(data.expenses) ? data.expenses : [],
+      settings: data.settings && typeof data.settings === 'object' ? data.settings : {} };
+  } catch (e) {
+    throw new Error('Google Drive کی بیک اَپ فائل پڑھنے میں مسئلہ ہے؛ فائل کو تبدیل یا حذف نہ کریں۔');
+  }
+}
+
+function writeDriveBackup_(data) {
+  const file = getDriveBackupFile_();
+  file.setContent(JSON.stringify(data, null, 2));
+  return { ok: true, name: file.getName(), url: file.getUrl() };
+}
+
+function backupData_() {
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try { return writeDriveBackup_(readDriveBackup_()); }
+  finally { lock.releaseLock(); }
 }
 
 function rowsToObjects_(sheet, width) {
@@ -252,92 +292,48 @@ function doPost(e) {
     const data = body.data || {};
     let result;
     if (action === 'getAppData') result = getAppData();
-    else if (action === 'syncChanges') {
-      result = syncChanges_(data.ops || []);
-      saveDriveReadableReport_();
-    }
-    else if (action === 'saveDriveReport') result = saveDriveReadableReport_();
+    else if (action === 'backupData') result = backupData_();
+    else if (action === 'syncChanges') result = syncChanges_(data.ops || []);
     else if (action === 'saveBackgroundImage') result = saveBackgroundImage(data.dataUrl, data.fileName);
     else if (action === 'saveNastaleeqFont') result = saveNastaleeqFont(data.dataUrl, data.fileName);
     else throw new Error('نامعلوم درخواست۔');
     return jsonOutput_({ok:true,data:result});
   } catch (err) { return jsonOutput_({ok:false,message:String(err && err.message || err)}); }
 }
-
-/**
- * Keep one human-readable Urdu text backup in the user's Google Drive.
- * Existing file is updated in place; it does not create a new file per sync.
- */
-function saveDriveReadableReport_() {
-  setupSheets_();
-  const data = getAppData();
-  const lines = [];
-  lines.push('ہانڈی والی — حساب کتاب');
-  lines.push('آخری اپڈیٹ: ' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd-MM-yyyy HH:mm'));
-  lines.push('');
-  lines.push('==================== ایڈوانس کی تفصیل ====================');
-  lines.push('نام | رقم | تاریخ');
-  data.advances.forEach(x => lines.push([x.name, String(x.amount), x.date].join(' | ')));
-  lines.push('کل ایڈوانس: ' + data.advances.reduce((sum, x) => sum + (Number(x.amount) || 0), 0));
-  lines.push('');
-  lines.push('==================== سامان / خرچ کی تفصیل ====================');
-  lines.push('سامان کا نام | قیمت | تاریخ | لینے والا');
-  data.expenses.forEach(x => lines.push([x.item, String(x.amount), x.date, x.person].join(' | ')));
-  lines.push('کل خرچ: ' + data.expenses.reduce((sum, x) => sum + (Number(x.amount) || 0), 0));
-  lines.push('');
-  lines.push('==================== دنوں کا حساب ====================');
-  lines.push('دنوں کا حساب: ' + (data.settings.daysMode === 'true' ? 'آن' : 'آف'));
-  try {
-    const days = JSON.parse(data.settings.personDays || '{}');
-    Object.keys(days).forEach(name => lines.push(name + ': ' + days[name] + ' دن'));
-  } catch (e) {}
-  const content = lines.join('\n');
-  const props = PropertiesService.getScriptProperties();
-  const fileId = props.getProperty('HANDIWALI_DRIVE_REPORT_ID');
-  let file;
-  if (fileId) {
-    try { file = DriveApp.getFileById(fileId); file.setContent(content); }
-    catch (e) { file = null; }
-  }
-  if (!file) {
-    file = DriveApp.createFile('ہانڈی والی - مکمل حساب.txt', content, MimeType.PLAIN_TEXT);
-    props.setProperty('HANDIWALI_DRIVE_REPORT_ID', file.getId());
-  }
-  return { ok: true, fileName: file.getName(), updatedAt: new Date().toISOString() };
-}
-
 function jsonOutput_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 function syncChanges_(ops) {
   if (!Array.isArray(ops) || ops.length > 500) throw new Error('Sync ڈیٹا درست نہیں۔');
-  setupSheets_();
-  const lock=LockService.getScriptLock(); lock.waitLock(20000);
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
-    const ss=SpreadsheetApp.getActiveSpreadsheet();
-    const specs=[{kind:'advance',sheet:APP.ADVANCE_SHEET,width:5},{kind:'expense',sheet:APP.EXPENSE_SHEET,width:6}];
-    ops.forEach(op=>{
-      if(op.kind==='settings' && op.type==='upsert' && op.record){
-        const key=String(op.record.key||'');
-        if(!key) throw new Error('ترتیب کی شناخت موجود نہیں۔');
-        saveSetting_(key,String(op.record.value||''));
+    const data = readDriveBackup_();
+    ops.forEach(op => {
+      if (op.kind === 'settings' && op.type === 'upsert' && op.record) {
+        const key = String(op.record.key || '');
+        if (!key) throw new Error('ترتیب کی شناخت موجود نہیں۔');
+        data.settings[key] = String(op.record.value || '');
         return;
       }
-      const spec=specs.find(s=>s.kind===op.kind); if(!spec) throw new Error('ریکارڈ کی قسم درست نہیں۔');
-      const sh=ss.getSheetByName(spec.sheet);
-      if(op.type==='delete'){
-        const id=String(op.id||''); if(!id) return;
-        if(sh.getLastRow()>1){const ids=sh.getRange(2,1,sh.getLastRow()-1,1).getDisplayValues().flat();const ix=ids.indexOf(id);if(ix>=0)sh.deleteRow(ix+2);}
-      } else if(op.type==='upsert' && op.record){
-        const x=op.record; const id=String(x.id||''); if(!id) throw new Error('ریکارڈ ID موجود نہیں۔');
-        const amount=Number(x.amount); if(!isFinite(amount)||amount<=0||!/^\d{4}-\d{2}-\d{2}$/.test(String(x.date||''))) throw new Error('رقم یا تاریخ درست نہیں۔');
-        let row=0; if(sh.getLastRow()>1){const ids=sh.getRange(2,1,sh.getLastRow()-1,1).getDisplayValues().flat();const ix=ids.indexOf(id);if(ix>=0)row=ix+2;}
-        const values=spec.kind==='advance'?[id,clean_(x.name),amount,x.date,x.createdAt||new Date()]:[id,clean_(x.item),amount,x.date,clean_(x.person),x.createdAt||new Date()];
-        if(spec.kind==='advance'&&!clean_(x.name))throw new Error('نام درج کریں۔');
-        if(spec.kind==='expense'&&(!clean_(x.item)||!clean_(x.person)))throw new Error('سامان اور لینے والے کا نام درج کریں۔');
-        if(row) sh.getRange(row,1,1,values.length).setValues([values]); else sh.appendRow(values);
+      const bucket = op.kind === 'advance' ? 'advances' : (op.kind === 'expense' ? 'expenses' : '');
+      if (!bucket) throw new Error('ریکارڈ کی قسم درست نہیں۔');
+      if (op.type === 'delete') {
+        const id = String(op.id || '');
+        data[bucket] = data[bucket].filter(x => String(x.id) !== id);
+      } else if (op.type === 'upsert' && op.record) {
+        const x = op.record, id = String(x.id || ''), amount = Number(x.amount);
+        if (!id) throw new Error('ریکارڈ ID موجود نہیں۔');
+        if (!isFinite(amount) || amount <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(String(x.date || ''))) throw new Error('رقم یا تاریخ درست نہیں۔');
+        const record = bucket === 'advances'
+          ? { id, name: clean_(x.name), amount, date: x.date, createdAt: x.createdAt || new Date().toISOString() }
+          : { id, item: clean_(x.item), amount, date: x.date, person: clean_(x.person), createdAt: x.createdAt || new Date().toISOString() };
+        if (bucket === 'advances' && !record.name) throw new Error('نام درج کریں۔');
+        if (bucket === 'expenses' && (!record.item || !record.person)) throw new Error('سامان اور لینے والے کا نام درج کریں۔');
+        const index = data[bucket].findIndex(y => String(y.id) === id);
+        if (index >= 0) data[bucket][index] = record; else data[bucket].push(record);
       } else throw new Error('Sync آپریشن سمجھ نہیں آیا۔');
     });
-    return {ok:true,processed:ops.length};
-  } finally {lock.releaseLock();}
+    writeDriveBackup_(data);
+    return { ok: true, processed: ops.length };
+  } finally { lock.releaseLock(); }
 }
