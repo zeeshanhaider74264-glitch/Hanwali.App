@@ -252,13 +252,60 @@ function doPost(e) {
     const data = body.data || {};
     let result;
     if (action === 'getAppData') result = getAppData();
-    else if (action === 'syncChanges') result = syncChanges_(data.ops || []);
+    else if (action === 'syncChanges') {
+      result = syncChanges_(data.ops || []);
+      saveDriveReadableReport_();
+    }
+    else if (action === 'saveDriveReport') result = saveDriveReadableReport_();
     else if (action === 'saveBackgroundImage') result = saveBackgroundImage(data.dataUrl, data.fileName);
     else if (action === 'saveNastaleeqFont') result = saveNastaleeqFont(data.dataUrl, data.fileName);
     else throw new Error('نامعلوم درخواست۔');
     return jsonOutput_({ok:true,data:result});
   } catch (err) { return jsonOutput_({ok:false,message:String(err && err.message || err)}); }
 }
+
+/**
+ * Keep one human-readable Urdu text backup in the user's Google Drive.
+ * Existing file is updated in place; it does not create a new file per sync.
+ */
+function saveDriveReadableReport_() {
+  setupSheets_();
+  const data = getAppData();
+  const lines = [];
+  lines.push('ہانڈی والی — حساب کتاب');
+  lines.push('آخری اپڈیٹ: ' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd-MM-yyyy HH:mm'));
+  lines.push('');
+  lines.push('==================== ایڈوانس کی تفصیل ====================');
+  lines.push('نام | رقم | تاریخ');
+  data.advances.forEach(x => lines.push([x.name, String(x.amount), x.date].join(' | ')));
+  lines.push('کل ایڈوانس: ' + data.advances.reduce((sum, x) => sum + (Number(x.amount) || 0), 0));
+  lines.push('');
+  lines.push('==================== سامان / خرچ کی تفصیل ====================');
+  lines.push('سامان کا نام | قیمت | تاریخ | لینے والا');
+  data.expenses.forEach(x => lines.push([x.item, String(x.amount), x.date, x.person].join(' | ')));
+  lines.push('کل خرچ: ' + data.expenses.reduce((sum, x) => sum + (Number(x.amount) || 0), 0));
+  lines.push('');
+  lines.push('==================== دنوں کا حساب ====================');
+  lines.push('دنوں کا حساب: ' + (data.settings.daysMode === 'true' ? 'آن' : 'آف'));
+  try {
+    const days = JSON.parse(data.settings.personDays || '{}');
+    Object.keys(days).forEach(name => lines.push(name + ': ' + days[name] + ' دن'));
+  } catch (e) {}
+  const content = lines.join('\n');
+  const props = PropertiesService.getScriptProperties();
+  const fileId = props.getProperty('HANDIWALI_DRIVE_REPORT_ID');
+  let file;
+  if (fileId) {
+    try { file = DriveApp.getFileById(fileId); file.setContent(content); }
+    catch (e) { file = null; }
+  }
+  if (!file) {
+    file = DriveApp.createFile('ہانڈی والی - مکمل حساب.txt', content, MimeType.PLAIN_TEXT);
+    props.setProperty('HANDIWALI_DRIVE_REPORT_ID', file.getId());
+  }
+  return { ok: true, fileName: file.getName(), updatedAt: new Date().toISOString() };
+}
+
 function jsonOutput_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
