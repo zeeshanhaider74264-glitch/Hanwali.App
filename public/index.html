@@ -65,7 +65,6 @@
     .empty{text-align:center;color:#748095;padding:14px}
     .pagination{display:flex;justify-content:center;align-items:center;gap:12px;padding-top:9px}
     .toolbar{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}
-    .contact-mark{display:flex;flex-direction:column;justify-content:center;align-items:center;min-width:145px;padding:5px 13px;color:#142e55;line-height:1.35}.contact-mark strong{font-size:22px;font-weight:900}.contact-mark span{font-family:Arial,sans-serif;font-size:15px;font-weight:700;direction:ltr}
     .status{font-size:13px;text-align:center;color:#4d6079;padding:5px}
     .toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#142e55;color:white;padding:10px 17px;border-radius:12px;z-index:50;box-shadow:0 4px 15px #0003;max-width:90%;text-align:center}
     .hidden{display:none!important}
@@ -121,12 +120,15 @@
     </section>
 
     <div class="toolbar">
+      <button class="btn gold" id="backupBtn">☁ Google Drive بیک اَپ</button>
       <button class="btn light" id="undoBtn">↶ واپس</button>
       <button class="btn light" id="redoBtn">↷ دوبارہ</button>
       <button class="btn gold" id="pdfBtn">📄 PDF / پرنٹ</button>
-      <div class="contact-mark"><strong>ذیشان حیدر</strong><span>03105630464</span></div>
-      <button class="btn gold" id="saveDriveBtn">Save to Drive</button>
+      <button class="btn light" id="imageBtn">🖼 پس منظر / اوپننگ تصویر</button>
+      <button class="btn light" id="fontBtn">🔤 جمیل نوری فونٹ انسٹال کریں</button>
       <button class="btn red" id="clearBtn">سب صاف کریں</button>
+      <input class="hidden" type="file" id="bgFile" accept="image/*">
+      <input class="hidden" type="file" id="fontFile" accept=".ttf,.woff,.woff2,font/ttf,font/woff,font/woff2">
     </div>
     <div class="status" id="syncStatus">ڈیٹا لوڈ ہو رہا ہے...</div>
   </main>
@@ -213,7 +215,7 @@ function renderAdvances(t){
     const dayCell=isDaysMode()
       ? `<td><input class="day-input" type="number" min="0" step="1" inputmode="numeric" placeholder="دن" aria-label="${escapeHtml(name)} کے دن" data-person="${escapeHtml(name)}" value="${Number(days[name]||0)||''}"></td>`
       : '';
-    const dateActions=advances.map(x=>`<span class="date-entry"><span class="date-text">${escapeHtml(formatUrduTableDate(x.date))}</span><button type="button" class="del advance-del" data-id="${escapeHtml(x.id)}">DELETE</button></span>`).join('');
+    const dateActions=advances.map(x=>`<span class="date-entry"><span class="date-text">${escapeHtml(formatUrduTableDate(x.date))}</span><button type="button" class="del advance-del" data-id="${escapeHtml(x.id)}">حذف</button></span>`).join('');
     return `<tr>
       <td>${i+1}.</td>
       ${dayCell}
@@ -258,7 +260,7 @@ function renderExpenses(){
     <td class="item-name">${escapeHtml(x.item)}</td>
     <td><span class="amount">${money(x.amount)}</span></td>
     <td class="buyer-name">${escapeHtml(x.person)}</td>
-    <td class="date-cell"><div class="date-actions"><span class="date-entry"><span class="date-text">${escapeHtml(formatUrduTableDate(x.date))}</span><button type="button" class="del expense-del" data-id="${escapeHtml(x.id)}">DELETE</button></span></div></td>
+    <td class="date-cell"><div class="date-actions"><span class="date-entry"><span class="date-text">${escapeHtml(formatUrduTableDate(x.date))}</span><button type="button" class="del expense-del" data-id="${escapeHtml(x.id)}">حذف</button></span></div></td>
   </tr>`).join('');
   $('expenseList').innerHTML=`<div class="advance-table-wrap"><table class="data-table expense-table">
     <thead><tr><th style="width:8%">شمار</th><th style="width:24%">سامان</th><th style="width:16%">قیمت</th><th style="width:19%">لینے والا</th><th style="width:33%">تاریخ</th></tr></thead>
@@ -297,7 +299,7 @@ async function sync(){
       if(op.type==='delete')state[bucket]=state[bucket].filter(x=>x.id!==op.id);
     }
     render(); if(state.settings.backgroundUrl)applyBackground(state.settings.backgroundUrl);
-    setStatus(pendingOps.length?'کچھ تبدیلیاں Sync ہونا باقی ہیں':'Google Sheets کے ساتھ Sync مکمل ہوگیا');
+    setStatus(pendingOps.length?'کچھ تبدیلیاں Sync ہونا باقی ہیں':'Google Drive میں محفوظ ہوگیا');
   }catch(e){setStatus('عارضی آف لائن — ڈیٹا موبائل میں محفوظ ہے');}
   finally{busy=false;}
 }
@@ -324,6 +326,20 @@ async function removeExpense(id){
   if(navigator.onLine)sync();toast('خرچ حذف ہوگیا');
 }
 function reconcileOps(){['advances','expenses'].forEach(bucket=>{const kind=bucket==='advances'?'advance':'expense';state[bucket].forEach(record=>enqueueOp({type:'upsert',kind,record}));});}
+$('backupBtn').onclick=async()=>{
+  const btn=$('backupBtn');
+  if(!navigator.onLine){toast('بیک اَپ کے لیے انٹرنیٹ ضروری ہے؛ آپ کا ڈیٹا موبائل میں محفوظ ہے');return;}
+  btn.disabled=true;const old=btn.textContent;btn.textContent='بیک اَپ ہو رہا ہے...';
+  try{
+    while(busy) await new Promise(resolve=>setTimeout(resolve,100));
+    await sync();
+    if(pendingOps.length) throw new Error('کچھ اندراجات ابھی Drive تک نہیں پہنچے؛ دوبارہ کوشش کریں۔');
+    const result=await serverCall('backupData');
+    setStatus('تمام ڈیٹا Google Drive کی ایک ہی فائل میں محفوظ ہے');
+    toast('بیک اَپ مکمل ہوگیا؛ ایک ہی Drive فائل اپ ڈیٹ ہوئی');
+  }catch(err){toast('بیک اَپ مکمل نہیں ہوا: '+(err.message||err));}
+  finally{btn.disabled=false;btn.textContent=old;}
+};
 $('undoBtn').onclick=()=>{if(!undoStack.length)return;redoStack.push(clone(state));state=undoStack.pop();reconcileOps();render();queueSnapshot();if(navigator.onLine)sync();toast('پچھلا عمل واپس ہوگیا');};
 $('redoBtn').onclick=()=>{if(!redoStack.length)return;undoStack.push(clone(state));state=redoStack.pop();reconcileOps();render();queueSnapshot();if(navigator.onLine)sync();toast('عمل دوبارہ ہوگیا');};
 $('clearBtn').onclick=async()=>{
@@ -334,7 +350,28 @@ $('clearBtn').onclick=async()=>{
 $('prevPage').onclick=()=>{page=Math.max(1,page-1);renderExpenses();};
 $('nextPage').onclick=()=>{page++;renderExpenses();};
 $('pdfBtn').onclick=()=>window.print();
-$('saveDriveBtn').onclick=async()=>{if(!navigator.onLine){toast('انٹرنیٹ آن کریں، پھر Save to Drive دبائیں');return;}setStatus('Google Drive میں محفوظ ہو رہا ہے...');try{if(pendingOps.length)await sync();await serverCall('saveDriveReport',{});setStatus('Google Drive میں مکمل حساب محفوظ ہوگیا');toast('ڈیٹا Google Drive میں محفوظ ہوگیا');}catch(err){setStatus('Drive میں محفوظ نہیں ہو سکا؛ دوبارہ کوشش کریں');toast('محفوظ کرنے میں مسئلہ آیا');}};
+$('imageBtn').onclick=()=>$('bgFile').click();
+$('fontBtn').onclick=()=>$('fontFile').click();
+$('fontFile').addEventListener('change',e=>{
+  const file=e.target.files[0];if(!file)return;
+  const ext=file.name.toLowerCase().split('.').pop();
+  if(!['ttf','woff','woff2'].includes(ext)){toast('درست TTF یا WOFF فونٹ فائل منتخب کریں');return;}
+  if(file.size>15*1024*1024){toast('فونٹ فائل 15 MB سے چھوٹی ہونی چاہیے');return;}
+  const reader=new FileReader();reader.onload=()=>{
+    setStatus('جمیل نوری فونٹ Google Drive میں محفوظ ہو رہا ہے...');
+    serverCall('saveNastaleeqFont',{dataUrl:reader.result,fileName:file.name}).then(()=>{toast('فونٹ محفوظ ہوگیا');setStatus('فونٹ محفوظ ہے');}).catch(err=>{toast('فونٹ محفوظ نہیں ہو سکا: '+(err.message||err));setStatus('فونٹ اپ لوڈ ناکام');});
+  };
+  reader.onerror=()=>toast('فونٹ فائل نہیں پڑھی جا سکی');reader.readAsDataURL(file);
+});
+$('bgFile').addEventListener('change',async e=>{
+  const file=e.target.files[0];if(!file)return;
+  if(file.size>4*1024*1024){toast('تصویر 4 MB سے چھوٹی منتخب کریں');return;}
+  const reader=new FileReader();reader.onload=async()=>{
+    applyBackground(reader.result);
+    try{const r=await serverCall('saveBackgroundImage',{dataUrl:reader.result,fileName:file.name});applyBackground(r.url);toast('تصویر Drive میں محفوظ ہوگئی');}
+    catch(err){toast('تصویر عارضی طور پر اسی موبائل میں لگائی گئی؛ آن لائن ہو کر دوبارہ منتخب کریں');localStorage.setItem('handiwali_bg_local',reader.result);}
+  };reader.readAsDataURL(file);
+});
 function applyBackground(url){
   document.body.style.setProperty('--bg-image',`url("${url}")`);
   const splash=$('splash');
