@@ -179,7 +179,11 @@ function saveDaySettings(){
   persist();
   if(navigator.onLine) sync();
 }
-function persist(){try{localStorage.setItem(STORAGE_KEY,JSON.stringify(state));}catch(e){toast('موبائل میں جگہ کم ہے، ڈیٹا محفوظ نہیں ہو سکا');}}
+function persist(){
+  try{localStorage.setItem(STORAGE_KEY,JSON.stringify(state));}
+  catch(e){toast('موبائل میں جگہ کم ہے، ڈیٹا محفوظ نہیں ہو سکا');}
+  scheduleLatestImageRefresh();
+}
 function queueSnapshot(){persist();}
 function snapshot(){undoStack.push(clone(state));if(undoStack.length>100)undoStack.shift();redoStack=[];updateUndo();}
 function updateUndo(){$('undoBtn').disabled=!undoStack.length;$('redoBtn').disabled=!redoStack.length;}
@@ -297,42 +301,68 @@ async function removeExpense(id){
 }
 function reconcileOps(){['advances','expenses'].forEach(bucket=>{const kind=bucket==='advances'?'advance':'expense';state[bucket].forEach(record=>enqueueOp({type:'upsert',kind,record}));});}
 function escapeAttr(v){return String(v||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+let imageRefreshTimer=null;
+function storeLatestLedgerImage(blob){
+  return new Promise((resolve)=>{
+    try{
+      const req=indexedDB.open('HandiWaliGalleryCache',1);
+      req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('images'))req.result.createObjectStore('images');};
+      req.onsuccess=()=>{
+        const db=req.result;
+        try{const tx=db.transaction('images','readwrite');tx.objectStore('images').put(blob,'latest-ledger');tx.oncomplete=()=>{db.close();resolve(true);};tx.onerror=()=>{db.close();resolve(false);};}
+        catch(e){db.close();resolve(false);}
+      };
+      req.onerror=()=>resolve(false);
+    }catch(e){resolve(false);}
+  });
+}
+function scheduleLatestImageRefresh(){
+  clearTimeout(imageRefreshTimer);
+  imageRefreshTimer=setTimeout(async()=>{
+    if(!state.advances.length&&!state.expenses.length)return;
+    try{const blob=await createLedgerBlob();await storeLatestLedgerImage(blob);}catch(e){}
+  },500);
+}
+async function createLedgerBlob(){
+  await document.fonts.ready;
+  const names=[...new Set(state.advances.map(x=>String(x.name||'').trim()).filter(Boolean))];
+  const t=totals();const shares=dayBasedShares(names,t.exp);
+  const expenses=[...state.expenses].sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
+  const W=1080, pad=54, rowH=58, advH=Math.max(1,names.length)*rowH, expH=Math.max(1,expenses.length)*rowH;
+  const H=650+advH+expH;
+  const canvas=document.createElement('canvas');canvas.width=W;canvas.height=H;
+  const c=canvas.getContext('2d');c.fillStyle='#f4f6fa';c.fillRect(0,0,W,H);
+  const font='30px "Jameel Noori Nastaleeq", "Noto Nastaliq Urdu", serif';
+  c.direction='rtl';c.textAlign='right';c.fillStyle='#17385f';c.font='bold 48px "Jameel Noori Nastaleeq", serif';c.fillText('ہانڈی والی',W-pad,76);
+  c.font='30px "Jameel Noori Nastaleeq", serif';c.fillStyle='#244d94';c.fillText('جھنگ آلیاں دی',W-pad,120);
+  c.font='24px Arial, sans-serif';c.fillStyle='#8f1723';c.fillText('حساب کی تفصیل',W-pad,166);
+  const cards=[['کل ایڈوانس رقم',t.adv],['کل خرچ رقم',t.exp],['باقی رقم',t.balance],['فی بندہ ہانڈی',t.per]];
+  const cardW=(W-pad*2-24)/2;
+  cards.forEach((a,i)=>{const col=i%2,row=Math.floor(i/2),x=pad+col*(cardW+24),y=190+row*78;c.fillStyle=['#8c1e2b','#17375e','#176451','#8b6420'][i];c.beginPath();c.roundRect(x,y,cardW,64,14);c.fill();c.textAlign='right';c.direction='rtl';c.fillStyle='#fff';c.font='24px "Jameel Noori Nastaleeq", serif';c.fillText(a[0],x+cardW-18,y+27);c.textAlign='left';c.direction='ltr';c.font='bold 25px Arial';c.fillText(money(a[1]),x+18,y+43);});
+  let y=365;
+  function heading(txt){c.direction='rtl';c.textAlign='right';c.fillStyle='#17385f';c.font='bold 31px "Jameel Noori Nastaleeq", serif';c.fillText(txt,W-pad,y);y+=48;}
+  function tableHeader(cols){c.fillStyle='#dce5f0';c.fillRect(pad,y-31,W-pad*2,44);c.fillStyle='#17385f';c.font='bold 21px "Jameel Noori Nastaleeq", serif';c.direction='rtl';c.textAlign='right';cols.forEach(([label,x])=>c.fillText(label,x,y));y+=43;}
+  heading('ایڈوانس، ہانڈی والی اور بقایا');
+  tableHeader([['تاریخ',W-pad],['بقایا',W-245],['حصہ',W-405],['ایڈوانس',W-565],['نام',W-735],['شمار',pad+65]]);
+  if(!names.length){c.font=font;c.fillStyle='#64748b';c.fillText('کوئی ایڈوانس درج نہیں',W-pad,y);y+=rowH;}
+  names.forEach((name,i)=>{const a=state.advances.filter(x=>String(x.name||'').trim()===name);const adv=a.reduce((z,x)=>z+Number(x.amount||0),0);const share=shares?(shares[name]||0):(names.length?t.exp/names.length:0);const bal=adv-share;const date=a.map(x=>formatUrduTableDate(x.date)).join('، ');c.fillStyle=i%2?'#ffffff':'#edf1f6';c.fillRect(pad,y-31,W-pad*2,48);c.fillStyle='#172033';c.font='21px "Jameel Noori Nastaleeq", serif';c.direction='rtl';c.textAlign='right';c.fillText(date,W-pad,y);c.textAlign='left';c.direction='ltr';c.font='bold 19px Arial';c.fillText(money(bal),W-290,y);c.fillText(money(share),W-450,y);c.fillText(money(adv),W-610,y);c.direction='rtl';c.textAlign='right';c.font='21px "Jameel Noori Nastaleeq", serif';c.fillText(name,W-735,y);c.textAlign='left';c.direction='ltr';c.font='19px Arial';c.fillText(String(i+1),pad+40,y);y+=rowH;});
+  y+=20;heading('خرچ کی تفصیل');
+  tableHeader([['تاریخ',W-pad],['لینے والا',W-255],['قیمت',W-490],['سامان کا نام',W-690],['شمار',pad+65]]);
+  if(!expenses.length){c.direction='rtl';c.textAlign='right';c.font=font;c.fillStyle='#64748b';c.fillText('کوئی خرچ درج نہیں',W-pad,y);y+=rowH;}
+  expenses.forEach((x,i)=>{c.fillStyle=i%2?'#ffffff':'#edf1f6';c.fillRect(pad,y-31,W-pad*2,48);c.fillStyle='#172033';c.direction='rtl';c.textAlign='right';c.font='21px "Jameel Noori Nastaleeq", serif';c.fillText(formatUrduTableDate(x.date),W-pad,y);c.fillText(String(x.person||''),W-255,y);c.fillText(String(x.item||''),W-690,y);c.direction='ltr';c.textAlign='left';c.font='bold 19px Arial';c.fillText(money(x.amount),W-560,y);c.fillText(String(i+1),pad+40,y);y+=rowH;});
+  c.direction='rtl';c.textAlign='center';c.fillStyle='#52627a';c.font='21px "Jameel Noori Nastaleeq", serif';c.fillText('ہانڈی والی — جھنگ آلیاں دی',W/2,H-55);
+  return await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('تصویر تیار نہیں ہو سکی')),'image/png'));
+}
 async function saveLedgerImage(){
   const btn=$('galleryBtn');
   if(!state.advances.length&&!state.expenses.length){toast('تصویر بنانے کے لیے پہلے کوئی اندراج کریں');return;}
   btn.disabled=true;const old=btn.textContent;btn.textContent='تصویر تیار ہو رہی ہے...';
   try{
-    await document.fonts.ready;
-    const names=[...new Set(state.advances.map(x=>String(x.name||'').trim()).filter(Boolean))];
-    const t=totals();const shares=dayBasedShares(names,t.exp);
-    const expenses=[...state.expenses].sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
-    const W=1080, pad=54, rowH=58, advH=Math.max(1,names.length)*rowH, expH=Math.max(1,expenses.length)*rowH;
-    const H=650+advH+expH;
-    const canvas=document.createElement('canvas');canvas.width=W;canvas.height=H;
-    const c=canvas.getContext('2d');c.fillStyle='#f4f6fa';c.fillRect(0,0,W,H);
-    const font='30px "Jameel Noori Nastaleeq", "Noto Nastaliq Urdu", serif';
-    c.direction='rtl';c.textAlign='right';c.fillStyle='#17385f';c.font='bold 48px "Jameel Noori Nastaleeq", serif';c.fillText('ہانڈی والی',W-pad,76);
-    c.font='30px "Jameel Noori Nastaleeq", serif';c.fillStyle='#244d94';c.fillText('جھنگ آلیاں دی',W-pad,120);
-    c.font='24px Arial, sans-serif';c.fillStyle='#8f1723';c.fillText('حساب کی تفصیل',W-pad,166);
-    const cards=[['کل ایڈوانس رقم',t.adv],['کل خرچ رقم',t.exp],['باقی رقم',t.balance],['فی بندہ ہانڈی',t.per]];
-    const cardW=(W-pad*2-24)/2;
-    cards.forEach((a,i)=>{const col=i%2,row=Math.floor(i/2),x=pad+col*(cardW+24),y=190+row*78;c.fillStyle=['#8c1e2b','#17375e','#176451','#8b6420'][i];c.beginPath();c.roundRect(x,y,cardW,64,14);c.fill();c.textAlign='right';c.direction='rtl';c.fillStyle='#fff';c.font='24px "Jameel Noori Nastaleeq", serif';c.fillText(a[0],x+cardW-18,y+27);c.textAlign='left';c.direction='ltr';c.font='bold 25px Arial';c.fillText(money(a[1]),x+18,y+43);});
-    let y=365;
-    function heading(txt){c.direction='rtl';c.textAlign='right';c.fillStyle='#17385f';c.font='bold 31px "Jameel Noori Nastaleeq", serif';c.fillText(txt,W-pad,y);y+=48;}
-    function tableHeader(cols){c.fillStyle='#dce5f0';c.fillRect(pad,y-31,W-pad*2,44);c.fillStyle='#17385f';c.font='bold 21px "Jameel Noori Nastaleeq", serif';c.direction='rtl';c.textAlign='right';cols.forEach(([label,x])=>c.fillText(label,x,y));y+=43;}
-    heading('ایڈوانس، ہانڈی والی اور بقایا');
-    tableHeader([['تاریخ',W-pad],['بقایا',W-245],['حصہ',W-405],['ایڈوانس',W-565],['نام',W-735],['شمار',pad+65]]);
-    if(!names.length){c.font=font;c.fillStyle='#64748b';c.fillText('کوئی ایڈوانس درج نہیں',W-pad,y);y+=rowH;}
-    names.forEach((name,i)=>{const a=state.advances.filter(x=>String(x.name||'').trim()===name);const adv=a.reduce((z,x)=>z+Number(x.amount||0),0);const share=shares?(shares[name]||0):(names.length?t.exp/names.length:0);const bal=adv-share;const date=a.map(x=>formatUrduTableDate(x.date)).join('، ');c.fillStyle=i%2?'#ffffff':'#edf1f6';c.fillRect(pad,y-31,W-pad*2,48);c.fillStyle='#172033';c.font='21px "Jameel Noori Nastaleeq", serif';c.direction='rtl';c.textAlign='right';c.fillText(date,W-pad,y);c.textAlign='left';c.direction='ltr';c.font='bold 19px Arial';c.fillText(money(bal),W-290,y);c.fillText(money(share),W-450,y);c.fillText(money(adv),W-610,y);c.direction='rtl';c.textAlign='right';c.font='21px "Jameel Noori Nastaleeq", serif';c.fillText(name,W-735,y);c.textAlign='left';c.direction='ltr';c.font='19px Arial';c.fillText(String(i+1),pad+40,y);y+=rowH;});
-    y+=20;heading('خرچ کی تفصیل');
-    tableHeader([['تاریخ',W-pad],['لینے والا',W-255],['قیمت',W-490],['سامان کا نام',W-690],['شمار',pad+65]]);
-    if(!expenses.length){c.direction='rtl';c.textAlign='right';c.font=font;c.fillStyle='#64748b';c.fillText('کوئی خرچ درج نہیں',W-pad,y);y+=rowH;}
-    expenses.forEach((x,i)=>{c.fillStyle=i%2?'#ffffff':'#edf1f6';c.fillRect(pad,y-31,W-pad*2,48);c.fillStyle='#172033';c.direction='rtl';c.textAlign='right';c.font='21px "Jameel Noori Nastaleeq", serif';c.fillText(formatUrduTableDate(x.date),W-pad,y);c.fillText(String(x.person||''),W-255,y);c.fillText(String(x.item||''),W-690,y);c.direction='ltr';c.textAlign='left';c.font='bold 19px Arial';c.fillText(money(x.amount),W-560,y);c.fillText(String(i+1),pad+40,y);y+=rowH;});
-    c.direction='rtl';c.textAlign='center';c.fillStyle='#52627a';c.font='21px "Jameel Noori Nastaleeq", serif';c.fillText('ہانڈی والی — جھنگ آلیاں دی',W/2,H-55);
-    const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('تصویر تیار نہیں ہو سکی')),'image/png'));
+    const blob=await createLedgerBlob();
+    await storeLatestLedgerImage(blob);
     const file=new File([blob],'HandiWali-Hisab.png',{type:'image/png'});
-    if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'ہانڈی والی کا حساب'});toast('تصویر شیئر مینو میں کھل گئی؛ Gallery یا Photos منتخب کریں');}
-    else{const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='HandiWali-Hisab.png';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),15000);toast('حساب کی تصویر ڈاؤن لوڈ ہوگئی؛ Gallery میں دیکھیں');}
+    if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'ہانڈی والی کا حساب'});toast('تازہ تصویر شیئر مینو میں کھل گئی؛ Gallery یا Photos منتخب کریں');}
+    else{const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='HandiWali-Hisab.png';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),15000);toast('تازہ حساب کی تصویر ڈاؤن لوڈ ہوگئی');}
   }catch(err){if(err&&err.name==='AbortError'){toast('تصویر محفوظ کرنا منسوخ ہوگیا');}else{toast('تصویر محفوظ نہیں ہو سکی: '+(err.message||err));}}
   finally{btn.disabled=false;btn.textContent=old;}
 }
