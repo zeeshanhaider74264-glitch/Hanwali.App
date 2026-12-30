@@ -100,6 +100,61 @@ function backupData_() {
   finally { lock.releaseLock(); }
 }
 
+
+// Create or update one permanent PDF report in the user's Google Drive.
+function savePdfBackup_(data) {
+  if (!data || !Array.isArray(data.advances) || !Array.isArray(data.expenses)) {
+    throw new Error('PDF کے لیے درست حساب موصول نہیں ہوا۔');
+  }
+  const html = buildPdfHtml_(data);
+  const pdfBlob = Utilities.newBlob(html, 'text/html', 'HandiWali_Report.html').getAs(MimeType.PDF)
+    .setName('HandiWali_Hisab.pdf');
+  const props = PropertiesService.getScriptProperties();
+  const folderName = 'ہانڈی والی PDF بیک اَپ';
+  const folderIt = DriveApp.getFoldersByName(folderName);
+  const folder = folderIt.hasNext() ? folderIt.next() : DriveApp.createFolder(folderName);
+  let file = null;
+  const id = props.getProperty('HANDIWALI_PDF_BACKUP_FILE_ID');
+  if (id) { try { file = DriveApp.getFileById(id); } catch (e) { props.deleteProperty('HANDIWALI_PDF_BACKUP_FILE_ID'); } }
+  if (file) {
+    const url = 'https://www.googleapis.com/upload/drive/v3/files/' + encodeURIComponent(file.getId()) + '?uploadType=media';
+    const response = UrlFetchApp.fetch(url, {
+      method: 'patch', contentType: 'application/pdf', payload: pdfBlob.getBytes(),
+      headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true
+    });
+    if (response.getResponseCode() < 200 || response.getResponseCode() >= 300) {
+      throw new Error('موجودہ PDF اپڈیٹ نہیں ہوئی؛ Google Drive اجازت دوبارہ منظور کریں۔');
+    }
+  } else {
+    file = folder.createFile(pdfBlob);
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    props.setProperty('HANDIWALI_PDF_BACKUP_FILE_ID', file.getId());
+  }
+  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  return { ok: true, name: file.getName(), url: file.getUrl(), id: file.getId() };
+}
+function buildPdfHtml_(data) {
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const advances = data.advances || [], expenses = data.expenses || [];
+  const totalAdvance = advances.reduce((s,x)=>s+(Number(x.amount)||0),0);
+  const totalExpense = expenses.reduce((s,x)=>s+(Number(x.amount)||0),0);
+  const people = [...new Set(advances.map(x=>String(x.name||'').trim()).filter(Boolean))];
+  const per = people.length ? totalExpense / people.length : 0;
+  const rowsA = advances.map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+esc(x.date)+'</td><td>'+Number(x.amount||0).toLocaleString('en-PK')+'</td></tr>').join('');
+  const rowsE = expenses.map(x=>'<tr><td>'+esc(x.item)+'</td><td>'+esc(x.person)+'</td><td>'+esc(x.date)+'</td><td>'+Number(x.amount||0).toLocaleString('en-PK')+'</td></tr>').join('');
+  let fontCss = '';
+  const fontId = PropertiesService.getScriptProperties().getProperty('HANDIWALI_NASTALEEQ_FONT_ID');
+  if (fontId) {
+    try {
+      const fontFile = DriveApp.getFileById(fontId);
+      const ext = fontFile.getName().toLowerCase().split('.').pop();
+      const mime = ext === 'woff2' ? 'font/woff2' : (ext === 'woff' ? 'font/woff' : 'font/ttf');
+      fontCss = '@font-face{font-family:HandiJameel;src:url(data:'+mime+';base64,'+Utilities.base64Encode(fontFile.getBlob().getBytes())+') format("'+ext+'")}body{font-family:HandiJameel,Arial,sans-serif}';
+    } catch (e) {}
+  }
+  return '<html><head><meta charset="UTF-8"><style>@page{size:A4;margin:18mm}'+fontCss+'body{font-family:HandiJameel,Arial,sans-serif;color:#222}h1,h2{text-align:center;color:#8d1824}table{width:100%;border-collapse:collapse;margin:12px 0}th,td{border:1px solid #888;padding:7px;text-align:center}th{background:#eee}.summary{font-size:15px;line-height:2;text-align:center}</style></head><body dir="rtl"><h1>ہانڈی والی — جھنگ آلیاں دی</h1><h2>مکمل حساب</h2><div class="summary">کل ایڈوانس: '+totalAdvance.toLocaleString('en-PK')+' روپے　 |　 کل خرچ: '+totalExpense.toLocaleString('en-PK')+' روپے　 |　 بقایا: '+(totalAdvance-totalExpense).toLocaleString('en-PK')+' روپے　 |　 فی کس خرچ: '+per.toLocaleString('en-PK')+' روپے</div><h2>ایڈوانس کی تفصیل</h2><table><tr><th>نام</th><th>تاریخ</th><th>رقم</th></tr>'+rowsA+'</table><h2>خرچ کی تفصیل</h2><table><tr><th>سامان</th><th>لینے والا</th><th>تاریخ</th><th>رقم</th></tr>'+rowsE+'</table><p style="text-align:center;margin-top:30px">App Created And Design By ذیشان حیدر</p></body></html>';
+}
+
 function rowsToObjects_(sheet, width) {
   if (sheet.getLastRow() < 2) return [];
   return sheet.getRange(2, 1, sheet.getLastRow() - 1, width).getValues();
@@ -293,6 +348,7 @@ function doPost(e) {
     let result;
     if (action === 'getAppData') result = getAppData();
     else if (action === 'backupData') result = backupData_();
+    else if (action === 'savePdfBackup') result = savePdfBackup_(data.data);
     else if (action === 'syncChanges') result = syncChanges_(data.ops || []);
     else if (action === 'saveBackgroundImage') result = saveBackgroundImage(data.dataUrl, data.fileName);
     else if (action === 'saveNastaleeqFont') result = saveNastaleeqFont(data.dataUrl, data.fileName);

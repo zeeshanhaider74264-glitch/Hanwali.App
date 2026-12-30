@@ -1,29 +1,18 @@
-ہانڈی والی PWA — Google Drive بیک اَپ اپ ڈیٹ
+ہانڈی والی — صرف PDF Google Drive بیک اَپ اپ ڈیٹ
 
-فائلیں:
-- public/ : Cloudflare Pages پر اپ لوڈ ہونے والی ویب ایپ
-- Code.gs : Google Apps Script کا نیا مکمل کوڈ
-- functions/api/[[path]].js : Cloudflare Pages API proxy
+اس ورژن میں ایپ کا حساب موبائل کے مقامی اسٹوریج میں محفوظ رہتا ہے۔ Google Sheet یا JSON بیک اَپ میں اندراجات Sync نہیں کیے جاتے۔
 
-اس اپ ڈیٹ میں:
-- ایپ کے ٹول بار میں Google Drive بیک اَپ کا بٹن شامل ہے۔
-- ہر نئی ایڈوانس/خرچ انٹری، ترمیم، حذف اور سیٹنگ انٹرنیٹ دستیاب ہونے پر خودکار طور پر Google Drive میں محفوظ ہوتی ہے۔
-- تمام ریکارڈ Google Drive کی ایک ہی HandiWali_Backup.json فائل میں رہتے ہیں؛ ہر Sync اسی فائل کو اپ ڈیٹ کرتا ہے، نئی فائل نہیں بناتا۔
-- پہلی بار Drive فائل بنتے وقت پرانے Google Sheet کے ایڈوانس، خرچ اور سیٹنگز ایک مرتبہ اس فائل میں منتقل کیے جاتے ہیں۔ اس کے بعد ایپ کا ڈیٹا پڑھنا/لکھنا Drive فائل سے ہوتا ہے؛ نئے اندراج Google Sheet میں نہیں لکھے جاتے۔
-- آف لائن اندراج موبائل میں قطار میں رہتے ہیں اور انٹرنیٹ واپس آنے پر Drive میں Sync ہوتے ہیں۔
-- باقی ڈیزائن، دنوں کا حساب، PDF، پس منظر، فونٹ اور دوسرے فیچرز برقرار رکھے گئے ہیں۔
+- انٹرنیٹ دستیاب ہونے پر نئی تبدیلیوں کے بعد ایک ہی PDF فائل Google Drive میں خودکار طور پر اپ ڈیٹ ہوتی ہے۔
+- Save into Drive بٹن بھی اسی PDF فائل کو اپ ڈیٹ کرتا ہے۔
+- حساب بھیجیں بٹن اسی PDF کا لنک WhatsApp کے ذریعے شیئر کرنے میں مدد دیتا ہے۔ WhatsApp پر Send صارف خود دباتا ہے۔
+- آف لائن اندراج موبائل میں محفوظ رہتے ہیں؛ انٹرنیٹ واپس آنے پر PDF اپ ڈیٹ کرنے کی کوشش ہوتی ہے۔
+- دنوں کا حساب، ڈیزائن، پس منظر، جمیل نوری فونٹ اور باقی فیچرز برقرار ہیں۔
 
 اپ ڈیٹ کرنے کا طریقہ:
-1. پہلے موجودہ Google Sheet اور موجودہ پروجیکٹ کا بیک اَپ بنا لیں۔
-2. Google Apps Script کھولیں اور Code.gs کا پورا پرانا کوڈ ہٹا کر اس ZIP کا نیا Code.gs پیسٹ کریں، پھر Save کریں۔
-3. Apps Script میں Deploy > Manage deployments > Edit > New version > Deploy کریں۔ پرانا /exec URL برقرار رکھیں۔
-4. ZIP میں سے public فولڈر کے اندر موجود تمام فائلیں اپنے GitHub/Cloudflare Pages پروجیکٹ کے public فولڈر میں اپ ڈیٹ کریں۔ functions فولڈر بھی project root میں برقرار رکھیں۔
-5. Cloudflare Pages کو دوبارہ deploy کریں۔ Environment Variables GAS_URL اور API_SECRET وہی رہیں گے۔
+1. Google Apps Script میں Code.gs پہلے ہی اپ ڈیٹ اور Deploy ہو چکا ہو تو اسے دوبارہ تبدیل کرنے کی ضرورت نہیں۔
+2. GitHub میں اپنے پروجیکٹ کے public فولڈر کی index.html اور sw.js کو اس ZIP کے public فولڈر والی فائلوں سے Replace کریں۔
+3. Commit changes کریں۔ functions/api/[[path]].js کو نہ چھیڑیں۔
+4. Cloudflare میں نئی deployment مکمل ہونے دیں۔
+5. ایپ کھول کر Save into Drive بٹن آزمائیں۔
 
-Apps Script کے Script Properties میں HANDIWALI_API_SECRET وہی خفیہ قدر ہونی چاہیے جو Cloudflare کے API_SECRET میں ہے۔ GAS_URL میں Apps Script Web App کا /exec URL ہونا چاہیے۔ کسی کو API_SECRET نہ بتائیں۔
-
-اہم:
-- پہلی مرتبہ ایپ آن لائن کھلنے پر موجودہ Sheet ڈیٹا Drive کی ایک فائل میں منتقل ہوگا۔ اسے مکمل ہونے دیں۔
-- Drive میں HandiWali_Backup.json فائل خود بخود بنے گی۔ بیک اَپ بٹن دبانے سے اسی فائل کو تازہ کیا جائے گا۔
-- پرانی Google Sheet کو فوراً حذف نہ کریں؛ تصدیق کر لیں کہ Drive میں تمام پرانا ڈیٹا موجود ہے۔
-- آف لائن رہتے ہوئے ڈیٹا موبائل میں محفوظ رہتا ہے؛ Drive پر خودکار Sync انٹرنیٹ واپس آنے پر ہوگا۔
+نوٹ: پرانی Google Sheet یا پرانی HandiWali_Backup.json فائل اگر پہلے سے موجود ہے تو یہ ورژن انہیں اپ ڈیٹ نہیں کرے گا؛ وہ الگ سے موجود رہ سکتی ہیں۔ نئی ایپ صرف PDF بیک اَپ بھیجے گی۔ PDF اسی Google account کے Drive میں بنے گی جس اکاؤنٹ کے طور پر Apps Script Web App Execute as: Me چل رہا ہے۔
