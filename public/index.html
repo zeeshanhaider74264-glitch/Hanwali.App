@@ -70,7 +70,6 @@
     .hidden{display:none!important}
     @media(min-width:560px){.toolbar{grid-template-columns:repeat(3,minmax(0,1fr))}.toolbar .primary-action{grid-column:span 1}}
     @media(max-width:390px){.wrap{padding:8px}.panel{padding:10px}.fields{grid-template-columns:1fr}.field.full{grid-column:auto}.tile{min-height:96px}.tile small{font-size:15px}}
-    #whatsappPanel{margin-top:12px}#whatsappPeople input{font:inherit;box-sizing:border-box}
     @media print{body:before,body:after{display:none}.wrap{max-width:none}.splash,.toolbar,.actions,.del,.pagination,.form-panel,.status{display:none!important}.panel,.tile{break-inside:avoid;box-shadow:none;background:white;border:1px solid #bbb}.summary{grid-template-columns:repeat(4,1fr)}}
   </style>
 </head>
@@ -122,29 +121,22 @@
     </section>
 
     <div class="toolbar">
-      <button class="btn gold primary-action" id="backupBtn">☁ Save into Drive (PDF)</button>
-      <button class="btn gold primary-action" id="sharePdfBtn">حساب بھیجیں <span aria-hidden="true">🟢</span></button>
-      <button class="btn gold" id="pdfBtn">📄 PDF / پرنٹ</button>
       <button class="btn light" id="undoBtn">↶ واپس</button>
       <button class="btn light" id="redoBtn">↷ دوبارہ</button>
+      <button class="btn gold" id="galleryBtn">🖼️ گیلری میں محفوظ کریں</button>
+      <button class="btn gold" id="pdfBtn">📄 PDF / پرنٹ</button>
       <button class="btn red" id="clearBtn">سب صاف کریں</button>
       <input class="hidden" type="file" id="bgFile" accept="image/*">
     </div>
     <div class="status" id="syncStatus">ڈیٹا لوڈ ہو رہا ہے...</div>
     <div style="text-align:center;padding:12px 4px;font-size:14px;color:#244d94;font-weight:700">App Created And Design By ذیشان حیدر</div>
-    <section class="panel hidden" id="whatsappPanel">
-      <h2>حساب بھیجیں — WhatsApp</h2>
-      <p style="font-size:13px">ہر فرد کا WhatsApp نمبر درج کریں، پھر اس کے سامنے بھیجیں دبائیں۔ PDF کا Drive لنک پیغام میں شامل ہوگا۔</p>
-      <div id="whatsappPeople"></div>
-      <button class="btn light" type="button" id="closeWhatsapp">بند کریں</button>
-    </section>
   </main>
   <div id="toast" class="toast hidden"></div>
 
 <script>
 const STORAGE_KEY = 'handiwali_offline_v1';
 const OPS_KEY='handiwali_pending_ops_v2';
-// This version stores the working ledger locally and backs up only one PDF to Drive.
+// Offline edition: all ledger data stays on this device.
 let pendingOps=[];
 localStorage.removeItem(OPS_KEY);
 function enqueueOp(op){}
@@ -280,87 +272,77 @@ function renderExpenses(){
 function injectNastaleeqFont(){document.documentElement.classList.add('font-ready');}
 async function loadNastaleeqFont(){try{await document.fonts.load('18px "Jameel Noori Nastaleeq"');injectNastaleeqFont();}catch(e){}}
 
-async function serverCall(action,data){
-  if(!navigator.onLine) throw new Error('offline');
-  const response=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,data:data||{}})});
-  if(!response.ok) throw new Error('سرور سے رابطہ نہیں ہو سکا');
-  const result=await response.json(); if(!result.ok) throw new Error(result.message||'درخواست مکمل نہیں ہوئی'); return result.data;
-}
-
-async function sync(){
-  if(!navigator.onLine){setStatus('آف لائن — حساب موبائل میں محفوظ ہے؛ انٹرنیٹ ملتے ہی PDF اپڈیٹ ہوگی');return;}
-  if(busy)return; busy=true;
-  try{
-    await savePdfToDrive(false);
-    setStatus('PDF Google Drive میں خودکار طور پر محفوظ ہوگئی');
-  }catch(e){setStatus('PDF بیک اَپ نہیں ہو سکی؛ Save into Drive دباکر دوبارہ کوشش کریں');}
-  finally{busy=false;}
-}
+function sync(){setStatus('آف لائن موڈ — حساب اسی موبائل میں محفوظ ہے');}
 $('advanceForm').addEventListener('submit',async e=>{
   e.preventDefault();const data={name:$('advanceName').value.trim(),amount:Number($('advanceAmount').value),date:$('advanceDate').value};
   if(!data.name||!data.date||data.amount<=0)return;
   snapshot();const rec={...data,id:crypto.randomUUID(),createdAt:new Date().toISOString()};state.advances.push(rec);enqueueOp({type:'upsert',kind:'advance',record:rec});
-  render();queueSnapshot();e.target.reset();$('advanceDate').value=today();toast('ایڈوانس درج ہوگیا');if(navigator.onLine)sync();
+  render();queueSnapshot();e.target.reset();$('advanceDate').value=today();toast('ایڈوانس درج ہوگیا');
 });
 $('expenseForm').addEventListener('submit',async e=>{
   e.preventDefault();const data={item:$('itemName').value.trim(),amount:Number($('itemAmount').value),date:$('itemDate').value,person:$('buyer').value};
   if(!data.item||!data.person||!data.date||data.amount<=0)return;
   snapshot();const rec={...data,id:crypto.randomUUID(),createdAt:new Date().toISOString()};state.expenses.push(rec);enqueueOp({type:'upsert',kind:'expense',record:rec});
-  render();queueSnapshot();e.target.reset();$('itemDate').value=today();toast('سامان کا اندراج ہوگیا');if(navigator.onLine)sync();
+  render();queueSnapshot();e.target.reset();$('itemDate').value=today();toast('سامان کا اندراج ہوگیا');
 });
 async function removeAdvance(id){
   if(!confirm('کیا یہ ایڈوانس حذف کرنا ہے؟'))return;
   snapshot();state.advances=state.advances.filter(x=>x.id!==id);enqueueOp({type:'delete',kind:'advance',id});render();queueSnapshot();
-  if(navigator.onLine)sync();toast('ایڈوانس حذف ہوگیا');
+  toast('ایڈوانس حذف ہوگیا');
 }
 async function removeExpense(id){
   if(!confirm('کیا یہ خرچ حذف کرنا ہے؟'))return;
   snapshot();state.expenses=state.expenses.filter(x=>x.id!==id);enqueueOp({type:'delete',kind:'expense',id});render();queueSnapshot();
-  if(navigator.onLine)sync();toast('خرچ حذف ہوگیا');
+  toast('خرچ حذف ہوگیا');
 }
 function reconcileOps(){['advances','expenses'].forEach(bucket=>{const kind=bucket==='advances'?'advance':'expense';state[bucket].forEach(record=>enqueueOp({type:'upsert',kind,record}));});}
-async function savePdfToDrive(showMessage=true){
-  if(!navigator.onLine) throw new Error('PDF محفوظ کرنے کے لیے انٹرنیٹ ضروری ہے۔');
-  const result=await serverCall('savePdfBackup',{data:state});
-  window.handiwaliPdfUrl=result.url;
-  if(showMessage)toast('PDF Google Drive میں اسی فائل پر اپڈیٹ ہوگئی');
-  return result;
-}
-$('backupBtn').onclick=async()=>{
-  const btn=$('backupBtn'); if(!navigator.onLine){toast('Save into Drive کے لیے انٹرنیٹ ضروری ہے');return;}
-  btn.disabled=true;const old=btn.textContent;btn.textContent='PDF محفوظ ہو رہی ہے...';
-  try{
-    while(busy) await new Promise(resolve=>setTimeout(resolve,100));
-    await savePdfToDrive(true);
-  }catch(err){toast('PDF محفوظ نہیں ہوئی: '+(err.message||err));}
-  finally{btn.disabled=false;btn.textContent=old;}
-};
 function escapeAttr(v){return String(v||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
-$('sharePdfBtn').onclick=async()=>{
-  if(!navigator.onLine){toast('حساب بھیجنے کے لیے انٹرنیٹ ضروری ہے');return;}
+async function saveLedgerImage(){
+  const btn=$('galleryBtn');
+  if(!state.advances.length&&!state.expenses.length){toast('تصویر بنانے کے لیے پہلے کوئی اندراج کریں');return;}
+  btn.disabled=true;const old=btn.textContent;btn.textContent='تصویر تیار ہو رہی ہے...';
   try{
-    while(busy) await new Promise(resolve=>setTimeout(resolve,100));
-    const pdf=await savePdfToDrive(false);
-    const people=[...new Set(state.advances.map(x=>String(x.name||'').trim()).filter(Boolean))];
-    if(!people.length){toast('ایڈوانس دینے والوں کے نام موجود نہیں');return;}
-    $('whatsappPeople').innerHTML=people.map((name,i)=>`<div style="display:flex;gap:7px;align-items:center;margin:9px 0;flex-wrap:wrap"><strong style="min-width:85px">${escapeHtml(name)}</strong><input type="tel" inputmode="tel" placeholder="WhatsApp نمبر 923001234567" id="wa_${i}" style="flex:1;min-width:145px;padding:10px;border:1px solid #aaa;border-radius:8px"><button type="button" class="btn" data-wa="${i}">WhatsApp کھولیں</button></div>`).join('');
-    $('whatsappPanel').classList.remove('hidden');
-    $('whatsappPeople').querySelectorAll('[data-wa]').forEach(btn=>btn.onclick=()=>{
-      const raw=$('wa_'+btn.dataset.wa).value.replace(/[^\d]/g,'');
-      if(raw.length<10){toast('درست WhatsApp نمبر لکھیں، ملک کے کوڈ سمیت');return;}
-      const phone=raw.startsWith('0')?'92'+raw.slice(1):raw;
-      const msg='ہانڈی والی کا مکمل حساب PDF: '+pdf.url;
-      window.open('https://wa.me/'+phone+'?text='+encodeURIComponent(msg),'_blank','noopener');
-    });
-  }catch(err){toast('PDF تیار نہیں ہوئی: '+(err.message||err));}
-};
-$('closeWhatsapp').onclick=()=>$('whatsappPanel').classList.add('hidden');
-$('undoBtn').onclick=()=>{if(!undoStack.length)return;redoStack.push(clone(state));state=undoStack.pop();reconcileOps();render();queueSnapshot();if(navigator.onLine)sync();toast('پچھلا عمل واپس ہوگیا');};
-$('redoBtn').onclick=()=>{if(!redoStack.length)return;undoStack.push(clone(state));state=redoStack.pop();reconcileOps();render();queueSnapshot();if(navigator.onLine)sync();toast('عمل دوبارہ ہوگیا');};
+    await document.fonts.ready;
+    const names=[...new Set(state.advances.map(x=>String(x.name||'').trim()).filter(Boolean))];
+    const t=totals();const shares=dayBasedShares(names,t.exp);
+    const expenses=[...state.expenses].sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
+    const W=1080, pad=54, rowH=58, advH=Math.max(1,names.length)*rowH, expH=Math.max(1,expenses.length)*rowH;
+    const H=650+advH+expH;
+    const canvas=document.createElement('canvas');canvas.width=W;canvas.height=H;
+    const c=canvas.getContext('2d');c.fillStyle='#f4f6fa';c.fillRect(0,0,W,H);
+    const font='30px "Jameel Noori Nastaleeq", "Noto Nastaliq Urdu", serif';
+    c.direction='rtl';c.textAlign='right';c.fillStyle='#17385f';c.font='bold 48px "Jameel Noori Nastaleeq", serif';c.fillText('ہانڈی والی',W-pad,76);
+    c.font='30px "Jameel Noori Nastaleeq", serif';c.fillStyle='#244d94';c.fillText('جھنگ آلیاں دی',W-pad,120);
+    c.font='24px Arial, sans-serif';c.fillStyle='#8f1723';c.fillText('حساب کی تفصیل',W-pad,166);
+    const cards=[['کل ایڈوانس رقم',t.adv],['کل خرچ رقم',t.exp],['باقی رقم',t.balance],['فی بندہ ہانڈی',t.per]];
+    const cardW=(W-pad*2-24)/2;
+    cards.forEach((a,i)=>{const col=i%2,row=Math.floor(i/2),x=pad+col*(cardW+24),y=190+row*78;c.fillStyle=['#8c1e2b','#17375e','#176451','#8b6420'][i];c.beginPath();c.roundRect(x,y,cardW,64,14);c.fill();c.textAlign='right';c.direction='rtl';c.fillStyle='#fff';c.font='24px "Jameel Noori Nastaleeq", serif';c.fillText(a[0],x+cardW-18,y+27);c.textAlign='left';c.direction='ltr';c.font='bold 25px Arial';c.fillText(money(a[1]),x+18,y+43);});
+    let y=365;
+    function heading(txt){c.direction='rtl';c.textAlign='right';c.fillStyle='#17385f';c.font='bold 31px "Jameel Noori Nastaleeq", serif';c.fillText(txt,W-pad,y);y+=48;}
+    function tableHeader(cols){c.fillStyle='#dce5f0';c.fillRect(pad,y-31,W-pad*2,44);c.fillStyle='#17385f';c.font='bold 21px "Jameel Noori Nastaleeq", serif';c.direction='rtl';c.textAlign='right';cols.forEach(([label,x])=>c.fillText(label,x,y));y+=43;}
+    heading('ایڈوانس، ہانڈی والی اور بقایا');
+    tableHeader([['تاریخ',W-pad],['بقایا',W-245],['حصہ',W-405],['ایڈوانس',W-565],['نام',W-735],['شمار',pad+65]]);
+    if(!names.length){c.font=font;c.fillStyle='#64748b';c.fillText('کوئی ایڈوانس درج نہیں',W-pad,y);y+=rowH;}
+    names.forEach((name,i)=>{const a=state.advances.filter(x=>String(x.name||'').trim()===name);const adv=a.reduce((z,x)=>z+Number(x.amount||0),0);const share=shares?(shares[name]||0):(names.length?t.exp/names.length:0);const bal=adv-share;const date=a.map(x=>formatUrduTableDate(x.date)).join('، ');c.fillStyle=i%2?'#ffffff':'#edf1f6';c.fillRect(pad,y-31,W-pad*2,48);c.fillStyle='#172033';c.font='21px "Jameel Noori Nastaleeq", serif';c.direction='rtl';c.textAlign='right';c.fillText(date,W-pad,y);c.textAlign='left';c.direction='ltr';c.font='bold 19px Arial';c.fillText(money(bal),W-290,y);c.fillText(money(share),W-450,y);c.fillText(money(adv),W-610,y);c.direction='rtl';c.textAlign='right';c.font='21px "Jameel Noori Nastaleeq", serif';c.fillText(name,W-735,y);c.textAlign='left';c.direction='ltr';c.font='19px Arial';c.fillText(String(i+1),pad+40,y);y+=rowH;});
+    y+=20;heading('خرچ کی تفصیل');
+    tableHeader([['تاریخ',W-pad],['لینے والا',W-255],['قیمت',W-490],['سامان کا نام',W-690],['شمار',pad+65]]);
+    if(!expenses.length){c.direction='rtl';c.textAlign='right';c.font=font;c.fillStyle='#64748b';c.fillText('کوئی خرچ درج نہیں',W-pad,y);y+=rowH;}
+    expenses.forEach((x,i)=>{c.fillStyle=i%2?'#ffffff':'#edf1f6';c.fillRect(pad,y-31,W-pad*2,48);c.fillStyle='#172033';c.direction='rtl';c.textAlign='right';c.font='21px "Jameel Noori Nastaleeq", serif';c.fillText(formatUrduTableDate(x.date),W-pad,y);c.fillText(String(x.person||''),W-255,y);c.fillText(String(x.item||''),W-690,y);c.direction='ltr';c.textAlign='left';c.font='bold 19px Arial';c.fillText(money(x.amount),W-560,y);c.fillText(String(i+1),pad+40,y);y+=rowH;});
+    c.direction='rtl';c.textAlign='center';c.fillStyle='#52627a';c.font='21px "Jameel Noori Nastaleeq", serif';c.fillText('ہانڈی والی — جھنگ آلیاں دی',W/2,H-55);
+    const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('تصویر تیار نہیں ہو سکی')),'image/png'));
+    const file=new File([blob],'HandiWali-Hisab.png',{type:'image/png'});
+    if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'ہانڈی والی کا حساب'});toast('تصویر شیئر مینو میں کھل گئی؛ Gallery یا Photos منتخب کریں');}
+    else{const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='HandiWali-Hisab.png';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),15000);toast('حساب کی تصویر ڈاؤن لوڈ ہوگئی؛ Gallery میں دیکھیں');}
+  }catch(err){if(err&&err.name==='AbortError'){toast('تصویر محفوظ کرنا منسوخ ہوگیا');}else{toast('تصویر محفوظ نہیں ہو سکی: '+(err.message||err));}}
+  finally{btn.disabled=false;btn.textContent=old;}
+}
+$('galleryBtn').onclick=saveLedgerImage;
+$('undoBtn').onclick=()=>{if(!undoStack.length)return;redoStack.push(clone(state));state=undoStack.pop();reconcileOps();render();queueSnapshot();toast('پچھلا عمل واپس ہوگیا');};
+$('redoBtn').onclick=()=>{if(!redoStack.length)return;undoStack.push(clone(state));state=redoStack.pop();reconcileOps();render();queueSnapshot();toast('عمل دوبارہ ہوگیا');};
 $('clearBtn').onclick=async()=>{
   if(!confirm('تمام ایڈوانس اور خرچ صاف کر دیں؟ یہ عمل Undo سے واپس کیا جا سکتا ہے۔'))return;
   snapshot();state.advances.forEach(x=>enqueueOp({type:'delete',kind:'advance',id:x.id}));state.expenses.forEach(x=>enqueueOp({type:'delete',kind:'expense',id:x.id}));state.advances=[];state.expenses=[];render();queueSnapshot();
-  if(navigator.onLine)sync();toast('تمام اندراج صاف ہوگئے');
+  toast('تمام اندراج صاف ہوگئے');
 };
 $('prevPage').onclick=()=>{page=Math.max(1,page-1);renderExpenses();};
 $('nextPage').onclick=()=>{page++;renderExpenses();};
@@ -370,8 +352,7 @@ $('bgFile').addEventListener('change',async e=>{
   if(file.size>4*1024*1024){toast('تصویر 4 MB سے چھوٹی منتخب کریں');return;}
   const reader=new FileReader();reader.onload=async()=>{
     applyBackground(reader.result);
-    try{const r=await serverCall('saveBackgroundImage',{dataUrl:reader.result,fileName:file.name});applyBackground(r.url);toast('تصویر Drive میں محفوظ ہوگئی');}
-    catch(err){toast('تصویر عارضی طور پر اسی موبائل میں لگائی گئی؛ آن لائن ہو کر دوبارہ منتخب کریں');localStorage.setItem('handiwali_bg_local',reader.result);}
+    localStorage.setItem('handiwali_bg_local',reader.result);applyBackground(reader.result);toast('پس منظر اسی موبائل میں محفوظ ہوگیا');
   };reader.readAsDataURL(file);
 });
 function applyBackground(url){
@@ -384,15 +365,15 @@ function applyBackground(url){
   }
   try{localStorage.setItem('handiwali_bg_url',url);localStorage.setItem('handiwali_splash_url',url);}catch(e){}
 }
-window.addEventListener('online',sync);
-window.addEventListener('offline',()=>setStatus('آف لائن — مقامی اندراج جاری رکھیں'));
+window.addEventListener('online',()=>setStatus('آف لائن موڈ — حساب اسی موبائل میں محفوظ ہے'));
+window.addEventListener('offline',()=>setStatus('آف لائن موڈ — حساب اسی موبائل میں محفوظ ہے'));
 (async function init(){
   const cached=localStorage.getItem(STORAGE_KEY);
   if(cached){try{state=JSON.parse(cached);render();setStatus('محفوظ شدہ موبائل ڈیٹا دکھایا جا رہا ہے');}catch(e){}}
   const bg=localStorage.getItem('handiwali_splash_url')||localStorage.getItem('handiwali_bg_url')||localStorage.getItem('handiwali_bg_local')||'/BG.jpg';if(bg)applyBackground(bg);
   setTimeout(()=>$('splash').classList.add('hide'),1800);
   loadNastaleeqFont();
-  if(navigator.onLine && state.advances.length+state.expenses.length>0) await sync();
+  setStatus('آف لائن موڈ — حساب اسی موبائل میں محفوظ ہے');
   if('serviceWorker' in navigator){navigator.serviceWorker.register('/sw.js').catch(()=>{});}
 })();
 </script>
