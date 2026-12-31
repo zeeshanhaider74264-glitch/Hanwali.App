@@ -179,9 +179,84 @@ function saveDaySettings(){
   persist();
   if(navigator.onLine) sync();
 }
+// Primary ledger storage: IndexedDB. localStorage remains as a compatibility fallback.
+const LEDGER_DB_NAME='HandiWaliLedgerDB';
+const LEDGER_DB_VERSION=1;
+let ledgerDbPromise=null;
+function openLedgerDb(){
+  if(!('indexedDB' in window)) return Promise.resolve(null);
+  if(ledgerDbPromise) return ledgerDbPromise;
+  ledgerDbPromise=new Promise((resolve)=>{
+    try{
+      const req=indexedDB.open(LEDGER_DB_NAME,LEDGER_DB_VERSION);
+      req.onupgradeneeded=()=>{
+        const db=req.result;
+        if(!db.objectStoreNames.contains('ledger')) db.createObjectStore('ledger');
+      };
+      req.onsuccess=()=>resolve(req.result);
+      req.onerror=()=>resolve(null);
+      req.onblocked=()=>resolve(null);
+    }catch(e){resolve(null);}
+  });
+  return ledgerDbPromise;
+}
+async function readLedgerFromDevice(){
+  const db=await openLedgerDb();
+  if(db){
+    try{
+      const value=await new Promise((resolve)=>{
+        const tx=db.transaction('ledger','readonly');
+        const req=tx.objectStore('ledger').get('main');
+        req.onsuccess=()=>resolve(req.result||null);
+        req.onerror=()=>resolve(null);
+      });
+      if(value && typeof value==='object') return value;
+    }catch(e){}
+  }
+  // One-time migration from the older localStorage-based version.
+  try{
+    const old=localStorage.getItem(STORAGE_KEY);
+    if(old){
+      const parsed=JSON.parse(old);
+      if(parsed && typeof parsed==='object'){
+        await writeLedgerToDevice(parsed);
+        return parsed;
+      }
+    }
+  }catch(e){}
+  return null;
+}
+async function writeLedgerToDevice(value){
+  const serialized=JSON.stringify(value);
+  // Keep a fallback copy for browsers where IndexedDB is unavailable.
+  try{localStorage.setItem(STORAGE_KEY,serialized);}catch(e){}
+  const db=await openLedgerDb();
+  if(!db) return false;
+  return await new Promise((resolve)=>{
+    try{
+      const tx=db.transaction('ledger','readwrite');
+      tx.objectStore('ledger').put(value,'main');
+      tx.oncomplete=()=>resolve(true);
+      tx.onerror=()=>resolve(false);
+      tx.onabort=()=>resolve(false);
+    }catch(e){resolve(false);}
+  });
+}
+async function requestPersistentStorage(){
+  try{
+    if(navigator.storage && navigator.storage.persist){
+      const already=await navigator.storage.persisted();
+      if(already) return true;
+      return await navigator.storage.persist();
+    }
+  }catch(e){}
+  return false;
+}
 function persist(){
-  try{localStorage.setItem(STORAGE_KEY,JSON.stringify(state));}
-  catch(e){toast('موبائل میں جگہ کم ہے، ڈیٹا محفوظ نہیں ہو سکا');}
+  const copy=clone(state);
+  writeLedgerToDevice(copy).then(ok=>{
+    if(!ok) setStatus('موبائل اسٹوریج دستیاب نہیں؛ براہِ کرم بیک اپ رکھیں');
+  });
   scheduleLatestImageRefresh();
 }
 function queueSnapshot(){persist();}
@@ -398,12 +473,23 @@ function applyBackground(url){
 window.addEventListener('online',()=>setStatus('آف لائن موڈ — حساب اسی موبائل میں محفوظ ہے'));
 window.addEventListener('offline',()=>setStatus('آف لائن موڈ — حساب اسی موبائل میں محفوظ ہے'));
 (async function init(){
-  const cached=localStorage.getItem(STORAGE_KEY);
-  if(cached){try{state=JSON.parse(cached);render();setStatus('محفوظ شدہ موبائل ڈیٹا دکھایا جا رہا ہے');}catch(e){}}
+  // Ask the browser not to evict this app's stored data automatically.
+  const persistent=await requestPersistentStorage();
+  const cached=await readLedgerFromDevice();
+  if(cached){
+    state={
+      advances:Array.isArray(cached.advances)?cached.advances:[],
+      expenses:Array.isArray(cached.expenses)?cached.expenses:[],
+      settings:cached.settings&&typeof cached.settings==='object'?cached.settings:{}
+    };
+    render();
+  }
   const bg=localStorage.getItem('handiwali_splash_url')||localStorage.getItem('handiwali_bg_url')||localStorage.getItem('handiwali_bg_local')||'/BG.jpg';if(bg)applyBackground(bg);
   setTimeout(()=>$('splash').classList.add('hide'),1800);
   loadNastaleeqFont();
-  setStatus('آف لائن موڈ — حساب اسی موبائل میں محفوظ ہے');
+  setStatus(persistent
+    ? 'موبائل کی مستقل اسٹوریج فعال ہے — حساب اسی موبائل میں محفوظ ہے'
+    : 'IndexedDB میں حساب محفوظ ہے — Chrome کی Site Data صاف نہ کریں');
   if('serviceWorker' in navigator){navigator.serviceWorker.register('/sw.js').catch(()=>{});}
 })();
 </script>
